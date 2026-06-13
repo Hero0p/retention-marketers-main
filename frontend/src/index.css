@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Arounda Theme Colors */
+    --background: 0 0% 9%; /* #161616 */
+    --foreground: 0 0% 100%; /* #FFFFFF */
+
+    --card: 210 4% 14%; /* #222425 */
+    --card-foreground: 0 0% 100%; /* #FFFFFF */
+ 
+    --popover: 210 4% 14%; /* #222425 */
+    --popover-foreground: 0 0% 100%; /* #FFFFFF */
+ 
+    --primary: 81 100% 51%; /* #B2FF05 */
+    --primary-foreground: 0 0% 0%; /* Black text on primary */
+ 
+    --secondary: 210 4% 14%;
+    --secondary-foreground: 0 0% 100%;
+ 
+    --muted: 0 0% 20%; /* #333333 */
+    --muted-foreground: 216 8% 65%; /* #9CA3AF */
+ 
+    --accent: 81 100% 51%;
+    --accent-foreground: 0 0% 0%;
+ 
+    --destructive: 0 84.2% 60.2%; /* #EF4444 */
+    --destructive-foreground: 210 40% 98%;
+
+    --warning: 38 92% 50%; /* #F59E0B */
+    --warning-foreground: 210 40% 98%;
+
+    --border: 0 0% 20%; /* #333333 */
+    --input: 0 0% 13%; /* Slightly darker than card */
+    --ring: 81 100% 51%; /* #B2FF05 */
+ 
+    --radius: 1rem; /* rounded-2xl base for cards */
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  /* Respect reduced motion */
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
