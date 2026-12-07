@@ -2,13 +2,15 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { authApi } from "../api/auth";
 import { useAuthStore } from "../store/authStore";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Label } from "../components/ui/label";
+import { Field } from "../components/ui/label";
+import { Alert } from "../components/ui/feedback";
+import { getErrorMessage } from "../lib/errors";
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email"),
@@ -19,6 +21,10 @@ type LoginForm = z.infer<typeof loginSchema>;
 
 export default function Login() {
   const [isLoading, setIsLoading] = useState(false);
+  const [params] = useSearchParams();
+  const [error, setError] = useState<string | null>(() =>
+    params.get("expired") ? "Your session expired. Please sign in again." : null
+  );
   const navigate = useNavigate();
   const setAuth = useAuthStore((state) => state.setAuth);
 
@@ -29,73 +35,67 @@ export default function Login() {
   const onSubmit = async (data: LoginForm) => {
     try {
       setIsLoading(true);
+      setError(null);
       const res = await authApi.login(data);
-      
-      // After login, fetch user details
-      // But for simplicity, we can just fetch /auth/me right after setting token
-      useAuthStore.setState({ token: res.access_token });
-      
-      const user = await authApi.me();
+      const user = await authApi.me(res.access_token);
       setAuth(res.access_token, user);
-      
-      toast.success("Welcome back!");
+      toast.success(`Welcome back, ${user.company_name}`);
       navigate("/");
-    } catch (error: any) {
-      toast.error(error.response?.data?.detail || "Invalid credentials");
+    } catch (err) {
+      setError(getErrorMessage(err, "Could not sign in"));
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="flex flex-col space-y-6 w-full">
-      <div className="flex flex-col space-y-2 text-center">
-        <h1 className="text-3xl font-bold tracking-tight">Welcome back</h1>
-        <p className="text-sm text-muted-foreground">
-          Enter your email to sign in to your account
-        </p>
+    <div className="space-y-6">
+      <div className="space-y-1.5">
+        <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
+        <p className="text-sm text-muted-foreground">Welcome back. Enter your details to access your workspace.</p>
       </div>
-      
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="email">Email</Label>
-          <Input 
-            id="email" 
-            type="email" 
-            placeholder="m@example.com" 
+
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+        <Field label="Email" htmlFor="email" error={errors.email?.message}>
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@company.com"
+            aria-invalid={!!errors.email}
             {...register("email")}
             disabled={isLoading}
           />
-          {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
-        </div>
-        
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="password">Password</Label>
-            <Link to="#" className="text-sm font-medium text-primary hover:underline">
-              Forgot password?
-            </Link>
-          </div>
-          <Input 
-            id="password" 
-            type="password" 
+        </Field>
+        <Field label="Password" htmlFor="password" error={errors.password?.message}>
+          <Input
+            id="password"
+            type="password"
+            autoComplete="current-password"
+            placeholder="Enter your password"
+            aria-invalid={!!errors.password}
             {...register("password")}
             disabled={isLoading}
           />
-          {errors.password && <p className="text-xs text-destructive">{errors.password.message}</p>}
-        </div>
-
-        <Button className="w-full" type="submit" disabled={isLoading}>
-          {isLoading ? "Signing in..." : "Sign In"}
+        </Field>
+        <Button className="w-full" type="submit" loading={isLoading}>
+          {isLoading ? "Signing in…" : "Sign in"}
         </Button>
       </form>
 
-      <div className="text-center text-sm">
+      <p className="text-center text-sm text-muted-foreground">
         Don&apos;t have an account?{" "}
         <Link to="/register" className="font-medium text-primary hover:underline">
-          Sign up
+          Create one
         </Link>
-      </div>
+      </p>
+      <p className="text-center text-xs text-muted-foreground">
+        <Link to="/sample-report" className="hover:text-foreground hover:underline">
+          Or explore a sample campaign report →
+        </Link>
+      </p>
     </div>
   );
 }

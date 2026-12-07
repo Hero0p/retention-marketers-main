@@ -1,0 +1,42 @@
+PASS  TC01  Auth       New company can register
+PASS  TC02  Auth       Same email in different case is rejected
+PASS  TC03  Auth       Wrong password returns 401
+PASS  TC04  Auth       Password under 6 characters is rejected
+PASS  TC05  Auth       100-character password works end to end
+PASS  TC06  Auth       Protected routes refuse a missing token
+PASS  TC07  Auth       Tampered token returns 401
+PASS  TC08  Contacts   Import counts added, duplicate and invalid rows
+PASS  TC09  Contacts   Numbers stored clean (no spaces, dashes, '.0')
+PASS  TC10  Contacts   Normaliser handles 00-prefix and float text
+PASS  TC11  Contacts   Re-uploading the same file adds nothing
+PASS  TC12  Contacts   CSV without a phone column returns 400
+PASS  TC13  Contacts   Non-CSV file is refused
+PASS  TC14  Contacts   Search and paging return the right rows
+PASS  TC15  Templates  Template saves; blank image stored as null
+PASS  TC16  Templates  Non-http image URL is rejected
+PASS  TC17  Tenancy    Company B cannot use company A's template
+PASS  TC18  Tenancy    Company B cannot read company A's campaign
+PASS  TC19  Campaigns  Cannot start with zero contacts
+PASS  TC20  Campaigns  Campaign runs to Completed for all contacts
+PASS  TC21  Campaigns  One bad number fails alone; the rest are sent
+PASS  TC22  Campaigns  Meta's error is stored in readable form
+PASS  TC23  Campaigns  Numbers reach Meta as digits only
+PASS  TC24  Campaigns  A finished campaign cannot be started again
+PASS  TC25  Campaigns  Two simultaneous starts send only once
+PASS  TC26  Campaigns  A running campaign cannot be deleted
+PASS  TC27  Campaigns  Stop halts sending mid-way and stays Stopped
+PASS  TC28  Campaigns  Stop is refused on a finished campaign
+PASS  TC29  Campaigns  {{1}} becomes the contact's name, with a fallback
+PASS  TC30  Webhooks   Verification handshake accepts the right token only
+PASS  TC31  Webhooks   Repeated and out-of-order receipts count once
+PASS  TC32  Webhooks   Button reply is saved for the right company
+PASS  TC33  Webhooks   Malformed payload returns 400, not a crash
+PASS  TC34  Webhooks   Forged signature is refused when a secret is set
+PASS  TC35  Dashboard  Funnel counts people, never above the audience
+PASS  TC36  Dashboard  Overview totals match the message table
+PASS  TC37  WhatsApp   Wrong credentials are refused with Meta's reason
+PASS  TC38  WhatsApp   Connect and disconnect switch the credential source
+PASS  TC39  WhatsApp   Status response never contains the access token
+PASS  TC40  Data       Deleting a campaign removes its messages
+
+40/40 passed  (PostgreSQL, 25 Nov 2026 23:26)

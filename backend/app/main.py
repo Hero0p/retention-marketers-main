@@ -41,10 +41,13 @@ app = FastAPI(
 )
 
 # ── CORS ─────────────────────────────────────────────────
+# Auth uses a Bearer header (not cookies), so credentials are only enabled when
+# explicit origins are configured – browsers reject "*" combined with credentials.
+_origins = settings.cors_origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_origins,
+    allow_credentials=_origins != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )

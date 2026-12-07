@@ -91,7 +91,7 @@ Navigate to [http://localhost:8000/docs](http://localhost:8000/docs) for Swagger
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/api/contacts/upload` | Upload contacts CSV |
-| GET | `/api/contacts` | List contacts (paginated) |
+| GET | `/api/contacts` | List contacts (`page`, `limit`, optional `search`) |
 | GET | `/api/contacts/stats` | Contact statistics |
 | GET | `/api/contacts/{id}` | Get single contact |
 | DELETE | `/api/contacts/{id}` | Delete contact |
@@ -122,13 +122,15 @@ Navigate to [http://localhost:8000/docs](http://localhost:8000/docs) for Swagger
 |--------|----------|-------------|
 | GET | `/api/dashboard/overview` | Overview metrics |
 | GET | `/api/dashboard/funnel` | Marketing funnel |
-| GET | `/api/dashboard/recent-replies` | Recent replies |
+| GET | `/api/dashboard/recent-replies` | Recent replies (`limit`) |
+| GET | `/api/dashboard/campaign-performance` | Per-campaign delivery numbers |
 
 ### WhatsApp
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/whatsapp/connect` | Connect WhatsApp credentials |
-| GET | `/api/whatsapp/status` | Check connection status |
+| POST | `/api/whatsapp/connect` | Verify with Meta and save workspace credentials |
+| DELETE | `/api/whatsapp/connect` | Remove workspace credentials (falls back to `.env`) |
+| GET | `/api/whatsapp/status` | Credential source; `?verify=true` also checks them with Meta |
 
 ### Webhooks
 | Method | Endpoint | Description |
@@ -146,7 +148,9 @@ All tables use UUID primary keys and timezone-aware timestamps.
 
 | Variable | Description |
 |----------|-------------|
-| `DATABASE_URL` | Async PostgreSQL connection string |
+| `DATABASE_URL` | Async PostgreSQL connection string. Supabase direct hosts are IPv6-only; on IPv4 networks use the pooler URL (port 6543) – prepared statements are disabled automatically for it |
+| `CORS_ORIGINS` | Comma-separated allowed frontend origins (default `*`) |
+| `WHATSAPP_APP_SECRET` | Optional – enables `X-Hub-Signature-256` webhook verification |
 | `JWT_SECRET_KEY` | Secret for JWT signing |
 | `JWT_ALGORITHM` | JWT algorithm (HS256) |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Token expiry (default: 1440) |

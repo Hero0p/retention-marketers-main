@@ -2,6 +2,11 @@
 Webhook API routes – Meta verification & event receiver.
 """
 
+import hashlib
+import hmac
+import json
+import logging
+
 # pyrefly: ignore [missing-import]
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 # pyrefly: ignore [missing-import]
@@ -10,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.dependencies import get_db
 from app.services import webhook_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/webhooks", tags=["Webhooks"])
 
@@ -31,6 +38,15 @@ async def verify_webhook(
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Verification failed")
 
 
+def _valid_signature(body: bytes, header: str | None) -> bool:
+    if not settings.WHATSAPP_APP_SECRET:
+        return True  # verification disabled
+    if not header or not header.startswith("sha256="):
+        return False
+    expected = hmac.new(settings.WHATSAPP_APP_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, header.removeprefix("sha256="))
+
+
 @router.post("/whatsapp", status_code=status.HTTP_200_OK)
 async def receive_webhook(
     request: Request,
@@ -41,16 +57,29 @@ async def receive_webhook(
 
     Events include: message status updates (delivered, read, failed) and replies.
     """
-    payload = await request.json()
-    
-    # Print payload to terminal in a readable JSON format
-    import json
-    print(f"\n📥 [Webhook Received] Payload:\n{json.dumps(payload, indent=2)}\n")
+    body = await request.body()
+    if not _valid_signature(body, request.headers.get("X-Hub-Signature-256")):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid signature")
+
+    try:
+        payload = json.loads(body or b"{}")
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid payload")
+
+    logger.info("Webhook received: %s", json.dumps(payload)[:2000])
 
     # Store raw event for auditing
     await webhook_service.store_raw_event(db, event_type="whatsapp", payload=payload)
 
-    # Process the payload
-    await webhook_service.process_webhook_payload(db, payload)
+    # Process the payload. Errors are logged but we still return 200 so Meta
+    # doesn't keep retrying a payload we can't handle.
+    # A savepoint keeps the raw event even if processing fails half-way.
+    try:
+        async with db.begin_nested():
+            await webhook_service.process_webhook_payload(db, payload)
+    except Exception:
+        logger.exception("Failed to process webhook payload")
 
     return {"status": "ok"}

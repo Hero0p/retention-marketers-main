@@ -1,192 +1,307 @@
-import { useEffect, useState } from "react";
-import { 
-  Users, 
-  Send, 
-  CheckCircle2, 
-  CheckCheck, 
-  Reply, 
-  BarChart3 
+import { useCallback } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  Users,
+  Send,
+  CheckCheck,
+  Eye,
+  MessagesSquare,
+  CircleAlert,
+  Plus,
+  ArrowRight,
+  RefreshCw,
+  CircleCheck,
+  Circle,
+  BarChart3,
 } from "lucide-react";
 import { toast } from "sonner";
 import { dashboardApi } from "../api/dashboard";
-import { useDashboardStore } from "../store/dashboardStore";
-import { 
-  Card, 
-  CardContent, 
-  CardHeader, 
-  CardTitle 
-} from "../components/ui/card";
-import { 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  FunnelChart,
-  Funnel,
-  LabelList
-} from "recharts";
+import { templatesApi } from "../api/templates";
+import { useWhatsAppStore } from "../store/whatsappStore";
+import { useAuthStore } from "../store/authStore";
+import PageHeader from "../components/PageHeader";
+import StatCard from "../components/StatCard";
+import FunnelList from "../components/charts/FunnelList";
+import CampaignPerformanceChart from "../components/charts/CampaignPerformanceChart";
+import { Button } from "../components/ui/button";
+import { Card, CardContent, CardHeading } from "../components/ui/card";
+import { CampaignStatusBadge } from "../components/ui/badge";
+import { EmptyState, Skeleton, Avatar } from "../components/ui/feedback";
+import { Table, THead, TBody, TR, TH, TD } from "../components/ui/table";
+import { formatCompact, formatNumber, formatPercent, formatRelative } from "../lib/format";
+import type { CampaignPerformance, DashboardFunnel, DashboardOverview, RecentReply } from "../lib/types";
+import { useAsyncData } from "../lib/useAsyncData";
+import { cn } from "@/lib/utils";
 
-function KPICard({ title, value, icon: Icon }: { title: string; value: string | number; icon: any }) {
+interface DashboardData {
+  overview: DashboardOverview | null;
+  funnel: DashboardFunnel | null;
+  replies: RecentReply[];
+  performance: CampaignPerformance[];
+  templateCount: number;
+}
+
+const EMPTY: DashboardData = { overview: null, funnel: null, replies: [], performance: [], templateCount: 0 };
+
+function SetupChecklist({ steps }: { steps: { done: boolean; label: string; text: string; to: string }[] }) {
+  const done = steps.filter((s) => s.done).length;
+  if (done === steps.length) return null;
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardTitle className="text-sm font-medium">{title}</CardTitle>
-        <Icon className="h-4 w-4 text-muted-foreground" />
-      </CardHeader>
+      <CardHeading
+        title="Get started"
+        description={`${done} of ${steps.length} steps complete – finish setup to launch your first campaign.`}
+      />
       <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
+        <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {steps.map((s, i) => (
+            <li key={s.label}>
+              <Link
+                to={s.to}
+                className={cn(
+                  "flex h-full gap-3 rounded-lg border p-3 transition-colors hover:border-primary/40 hover:bg-muted/40",
+                  s.done && "opacity-70"
+                )}
+              >
+                {s.done ? (
+                  <CircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                ) : (
+                  <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                )}
+                <span className="min-w-0">
+                  <span className={cn("block text-sm font-medium", s.done && "line-through decoration-muted-foreground/50")}>
+                    {i + 1}. {s.label}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">{s.text}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ol>
       </CardContent>
     </Card>
   );
 }
 
 export default function Dashboard() {
-  const [isLoading, setIsLoading] = useState(true);
-  const { 
-    overview, 
-    funnel, 
-    recentReplies, 
-    setOverview, 
-    setFunnel, 
-    setRecentReplies 
-  } = useDashboardStore();
-
-  useEffect(() => {
-    async function loadData() {
-      try {
-        setIsLoading(true);
-        const [overviewData, funnelData, repliesData] = await Promise.all([
-          dashboardApi.getOverview(),
-          dashboardApi.getFunnel(),
-          dashboardApi.getRecentReplies()
-        ]);
-        
-        setOverview(overviewData);
-        setFunnel(funnelData);
-        setRecentReplies(repliesData);
-      } catch (error) {
-        toast.error("Failed to load dashboard data");
-      } finally {
-        setIsLoading(false);
-      }
+  const navigate = useNavigate();
+  const user = useAuthStore((s) => s.user);
+  const waStatus = useWhatsAppStore((s) => s.status);
+  const loader = useCallback(async (): Promise<DashboardData> => {
+    const [overview, funnel, replies, performance, templates] = await Promise.allSettled([
+      dashboardApi.getOverview(),
+      dashboardApi.getFunnel(),
+      dashboardApi.getRecentReplies(6),
+      dashboardApi.getCampaignPerformance(8),
+      templatesApi.getTemplates(),
+    ]);
+    if ([overview, funnel, replies, performance].some((r) => r.status === "rejected")) {
+      toast.error("Some dashboard data could not be loaded");
     }
-    
-    loadData();
-  }, [setOverview, setFunnel, setRecentReplies]);
+    return {
+      overview: overview.status === "fulfilled" ? overview.value : null,
+      funnel: funnel.status === "fulfilled" ? funnel.value : null,
+      replies: replies.status === "fulfilled" ? replies.value : [],
+      performance: performance.status === "fulfilled" ? performance.value : [],
+      templateCount: templates.status === "fulfilled" ? templates.value.length : 0,
+    };
+  }, []);
 
-  if (isLoading && !overview) {
-    return <div className="flex items-center justify-center h-64">Loading dashboard...</div>;
-  }
+  const { data: loaded, loading: isLoading, reload: load } = useAsyncData(loader);
+  const data = loaded ?? EMPTY;
 
-  // Format funnel data for Recharts
-  const funnelChartData = funnel ? [
-    { name: "Contacts", value: funnel.contacts, fill: "#8884d8" },
-    { name: "Sent", value: funnel.sent, fill: "#83a6ed" },
-    { name: "Delivered", value: funnel.delivered, fill: "#8dd1e1" },
-    { name: "Read", value: funnel.read, fill: "#82ca9d" },
-    { name: "Replies", value: funnel.replied, fill: "#a4de6c" },
-  ] : [];
+  const o = data.overview;
+  const sentTotal = o?.messages_sent ?? 0;
+  const attempted = sentTotal + (o?.failed ?? 0);
+  const launched = data.performance.some((p) => p.status !== "Draft");
 
-  // Dummy data for Campaign Comparison (until API provides it)
-  const campaignData = [
-    { name: "Promo A", sent: 4000, delivered: 3800, read: 2400 },
-    { name: "Alert B", sent: 3000, delivered: 2900, read: 1398 },
-    { name: "Newsletter", sent: 2000, delivered: 1800, read: 9800 },
-    { name: "Update C", sent: 2780, delivered: 2700, read: 1908 },
+  const steps = [
+    { done: !!waStatus?.connected, label: "Connect WhatsApp", text: "Add your Cloud API credentials.", to: "/settings" },
+    { done: (o?.contacts ?? 0) > 0, label: "Import contacts", text: "Upload a CSV of your customers.", to: "/contacts" },
+    { done: data.templateCount > 0, label: "Add a template", text: "Register an approved Meta template.", to: "/templates" },
+    { done: launched, label: "Launch a campaign", text: "Send your first broadcast.", to: "/campaigns" },
   ];
 
+  const hasActivity = data.performance.some((p) => p.sent + p.failed > 0);
+
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-3xl font-bold tracking-tight">Dashboard</h2>
-        <p className="text-muted-foreground">Welcome to RetentionMarketers Analytics</p>
+    <div className="space-y-6">
+      <PageHeader
+        title={`Welcome back${user?.company_name ? `, ${user.company_name}` : ""}`}
+        description="Here's how your WhatsApp campaigns are performing."
+        actions={
+          <>
+            <Button variant="outline" size="icon" onClick={load} disabled={isLoading} aria-label="Refresh">
+              <RefreshCw className={isLoading ? "animate-spin" : undefined} />
+            </Button>
+            <Button onClick={() => navigate("/campaigns?new=1")}>
+              <Plus /> New campaign
+            </Button>
+          </>
+        }
+      />
+
+      {!isLoading && <SetupChecklist steps={steps} />}
+
+      {/* KPI row */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <StatCard loading={isLoading} label="Contacts" icon={Users} value={formatCompact(o?.contacts)} hint={`${formatNumber(o?.campaigns)} campaigns`} />
+        <StatCard loading={isLoading} label="Messages sent" icon={Send} value={formatCompact(sentTotal)} hint={attempted ? `${formatPercent(sentTotal, attempted)} accepted` : "No sends yet"} />
+        <StatCard loading={isLoading} label="Delivered" icon={CheckCheck} value={formatCompact(o?.delivered)} hint={`${formatPercent(o?.delivered ?? 0, sentTotal)} delivery rate`} />
+        <StatCard loading={isLoading} label="Read" icon={Eye} value={formatCompact(o?.read)} hint={`${formatPercent(o?.read ?? 0, o?.delivered ?? 0)} of delivered`} />
+        <StatCard loading={isLoading} label="Replies" icon={MessagesSquare} value={formatCompact(o?.replies)} hint={`${formatPercent(o?.replies ?? 0, sentTotal)} reply rate`} />
+        <StatCard loading={isLoading} label="Failed" icon={CircleAlert} value={formatCompact(o?.failed)} hint={`${formatPercent(o?.failed ?? 0, attempted)} of attempts`} />
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <KPICard title="Total Contacts" value={overview?.contacts || 0} icon={Users} />
-        <KPICard title="Total Campaigns" value={overview?.campaigns || 0} icon={BarChart3} />
-        <KPICard title="Messages Sent" value={overview?.messages_sent || 0} icon={Send} />
-        <KPICard title="Messages Delivered" value={overview?.delivered || 0} icon={CheckCircle2} />
-        <KPICard title="Messages Read" value={overview?.read || 0} icon={CheckCheck} />
-        <KPICard title="Total Replies" value={overview?.replies || 0} icon={Reply} />
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-7">
-        {/* Funnel Chart */}
-        <Card className="col-span-4">
-          <CardHeader>
-            <CardTitle>Delivery Funnel</CardTitle>
-          </CardHeader>
-          <CardContent className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <FunnelChart>
-                <Tooltip />
-                <Funnel
-                  dataKey="value"
-                  data={funnelChartData}
-                  isAnimationActive
-                >
-                  <LabelList position="right" fill="#000" stroke="none" dataKey="name" />
-                </Funnel>
-              </FunnelChart>
-            </ResponsiveContainer>
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* Campaign performance */}
+        <Card className="lg:col-span-2">
+          <CardHeading
+            title="Campaign performance"
+            description="Outcome of every message, by campaign (most recent 8)"
+            actions={
+              <Button variant="ghost" size="sm" asChild>
+                <Link to="/campaigns">
+                  View all <ArrowRight />
+                </Link>
+              </Button>
+            }
+          />
+          <CardContent>
+            {isLoading ? (
+              <Skeleton className="h-56 w-full" />
+            ) : hasActivity ? (
+              <CampaignPerformanceChart data={data.performance.filter((p) => p.sent + p.failed > 0)} />
+            ) : (
+              <EmptyState
+                icon={BarChart3}
+                title="No campaign activity yet"
+                description="Once you launch a campaign, delivery and read rates will appear here."
+                action={
+                  <Button size="sm" onClick={() => navigate("/campaigns?new=1")}>
+                    <Plus /> Create campaign
+                  </Button>
+                }
+              />
+            )}
           </CardContent>
         </Card>
 
-        {/* Recent Replies Widget */}
-        <Card className="col-span-3">
-          <CardHeader>
-            <CardTitle>Recent Replies</CardTitle>
-          </CardHeader>
-          <CardContent className="h-[300px] overflow-auto">
-            <div className="space-y-4">
-              {recentReplies && recentReplies.length > 0 ? (
-                recentReplies.map((reply: any) => (
-                  <div key={reply.id} className="flex flex-col space-y-1 pb-4 border-b last:border-0">
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="font-medium">{reply.contact_name || reply.contact_phone}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {reply.created_at ? new Date(reply.created_at).toLocaleDateString() : "N/A"}
-                      </span>
-                    </div>
-                    <p className="text-sm text-muted-foreground">{reply.message}</p>
-                  </div>
-                ))
-              ) : (
-                <div className="text-sm text-muted-foreground text-center py-8">
-                  No replies yet
-                </div>
-              )}
+        {/* Funnel */}
+        <Card>
+          <CardHeading title="Engagement funnel" description="Unique contacts reached at each stage, all campaigns" />
+          <CardContent>
+            {isLoading || !data.funnel ? (
+              <div className="space-y-5">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <Skeleton key={i} className="h-8 w-full" />
+                ))}
+              </div>
+            ) : (
+              <FunnelList
+                stages={[
+                  { label: "Contacts", value: data.funnel.contacts },
+                  { label: "Sent", value: data.funnel.sent },
+                  { label: "Delivered", value: data.funnel.delivered },
+                  { label: "Read", value: data.funnel.read },
+                  { label: "Replied", value: data.funnel.replied },
+                ]}
+              />
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* Recent campaigns */}
+        <Card className="overflow-hidden lg:col-span-2">
+          <CardHeading title="Recent campaigns" />
+          {isLoading ? (
+            <div className="space-y-2 p-5 pt-0">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-10 w-full" />
+              ))}
             </div>
+          ) : data.performance.length === 0 ? (
+            <EmptyState icon={Send} title="No campaigns yet" description="Create a campaign to broadcast a template to your contacts." />
+          ) : (
+            <Table>
+              <THead>
+                <tr>
+                  <TH>Campaign</TH>
+                  <TH>Status</TH>
+                  <TH className="text-right">Audience</TH>
+                  <TH className="text-right">Delivered</TH>
+                  <TH className="text-right">Read</TH>
+                  <TH className="text-right">Replies</TH>
+                </tr>
+              </THead>
+              <TBody>
+                {data.performance.slice(0, 6).map((p) => (
+                  <TR key={p.id} className="cursor-pointer" onClick={() => navigate(`/campaigns/${p.id}`)}>
+                    <TD>
+                      <p className="max-w-[220px] truncate font-medium">{p.campaign_name}</p>
+                      <p className="text-xs text-muted-foreground">{formatRelative(p.created_at)}</p>
+                    </TD>
+                    <TD>
+                      <CampaignStatusBadge status={p.status} />
+                    </TD>
+                    <TD className="text-right tabular">{formatNumber(p.total_contacts)}</TD>
+                    <TD className="text-right tabular">{formatPercent(p.delivered, p.sent)}</TD>
+                    <TD className="text-right tabular">{formatPercent(p.read, p.sent)}</TD>
+                    <TD className="text-right tabular">{formatNumber(p.replies)}</TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          )}
+        </Card>
+
+        {/* Recent replies */}
+        <Card className="flex flex-col">
+          <CardHeading
+            title="Latest replies"
+            actions={
+              <Button variant="ghost" size="sm" asChild>
+                <Link to="/replies">
+                  Inbox <ArrowRight />
+                </Link>
+              </Button>
+            }
+          />
+          <CardContent className="flex-1">
+            {isLoading ? (
+              <div className="space-y-4">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <Skeleton key={i} className="h-10 w-full" />
+                ))}
+              </div>
+            ) : data.replies.length === 0 ? (
+              <EmptyState
+                className="py-8"
+                icon={MessagesSquare}
+                title="No replies yet"
+                description="Customer responses to your campaigns will show up here."
+              />
+            ) : (
+              <ul className="-mx-2 space-y-1">
+                {data.replies.map((r) => (
+                  <li key={r.id} className="flex gap-3 rounded-lg p-2 hover:bg-muted/40">
+                    <Avatar name={r.contact_name || r.contact_phone} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="truncate text-sm font-medium">{r.contact_name || r.contact_phone}</p>
+                        <span className="shrink-0 text-[11px] text-muted-foreground">{formatRelative(r.created_at)}</span>
+                      </div>
+                      <p className="truncate text-sm text-muted-foreground">{r.message}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </CardContent>
         </Card>
       </div>
-
-      {/* Campaign Comparison */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Campaign Comparison</CardTitle>
-        </CardHeader>
-        <CardContent className="h-[350px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={campaignData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="name" />
-              <YAxis />
-              <Tooltip />
-              <Bar dataKey="sent" fill="#8884d8" name="Sent" />
-              <Bar dataKey="delivered" fill="#82ca9d" name="Delivered" />
-              <Bar dataKey="read" fill="#ffc658" name="Read" />
-            </BarChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
     </div>
   );
 }

@@ -39,3 +39,7 @@ class CampaignMessage(Base):
     def contact_phone_number(self) -> str:
         return self.contact.phone_number if self.contact else ""
 
+    @property
+    def contact_name(self) -> str | None:
+        return self.contact.name if self.contact else None
+

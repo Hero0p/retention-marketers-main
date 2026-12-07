@@ -4,15 +4,24 @@ Contact service – CSV upload, CRUD, stats.
 
 import io
 import uuid
-from typing import BinaryIO
 
 import pandas as pd
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from app.core.phone import normalize_phone
 from app.models.contact import Contact
 from app.schemas.contact import ContactUploadResponse, ContactStatsResponse
+
+# Accept common header spellings for the phone column.
+_PHONE_ALIASES = ("phone_number", "phone", "mobile", "mobile_number", "whatsapp", "number")
+
+
+def _clean(value) -> str | None:
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    s = str(value).strip()
+    return s or None
 
 
 async def upload_contacts_csv(
@@ -21,35 +30,49 @@ async def upload_contacts_csv(
     """
     Parse a CSV file, validate rows, skip duplicates, and bulk-insert contacts.
 
-    Expected CSV columns: name, phone_number, email (email is optional).
+    Expected CSV columns: name, phone_number, email (name/email optional).
     """
-    df = pd.read_csv(io.BytesIO(file_bytes))
+    try:
+        # dtype=str keeps phone numbers intact: otherwise pandas turns them into
+        # floats ("916265424813.0") whenever a column contains blank cells.
+        df = pd.read_csv(
+            io.BytesIO(file_bytes),
+            dtype=str,
+            keep_default_na=False,
+            skip_blank_lines=True,
+            encoding="utf-8-sig",
+        )
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as exc:
+        raise ValueError(f"Could not read CSV file: {exc}") from exc
 
     # Normalise column names
-    df.columns = [c.strip().lower().replace(" ", "_") for c in df.columns]
-
-    if "phone_number" not in df.columns:
+    df.columns = [str(c).strip().lower().replace(" ", "_") for c in df.columns]
+    phone_col = next((c for c in _PHONE_ALIASES if c in df.columns), None)
+    if phone_col is None:
         raise ValueError("CSV must contain a 'phone_number' column")
-
-    # Drop rows without a phone number
-    df = df.dropna(subset=["phone_number"])
-    df["phone_number"] = df["phone_number"].astype(str).str.strip()
-    total_rows = len(df)
-
-    if total_rows == 0:
-        return ContactUploadResponse(total_rows=0, inserted=0, duplicates=0)
 
     # Fetch existing phone numbers for this company
     result = await db.execute(
         select(Contact.phone_number).where(Contact.company_id == company_id)
     )
-    existing_phones: set[str] = {row[0] for row in result.all()}
+    existing_phones: set[str] = {normalize_phone(row[0]) for row in result.all()}
 
     new_rows: list[dict] = []
     duplicates = 0
+    invalid = 0
+    total_rows = 0
 
-    for _, row in df.iterrows():
-        phone = str(row["phone_number"]).strip()
+    for record in df.to_dict(orient="records"):
+        raw_phone = _clean(record.get(phone_col))
+        if raw_phone is None and not any(_clean(v) for v in record.values()):
+            continue  # fully blank line
+        total_rows += 1
+
+        phone = normalize_phone(raw_phone)
+        digits = phone.lstrip("+")
+        if not (8 <= len(digits) <= 15):
+            invalid += 1
+            continue
         if phone in existing_phones:
             duplicates += 1
             continue
@@ -58,9 +81,9 @@ async def upload_contacts_csv(
             {
                 "id": uuid.uuid4(),
                 "company_id": company_id,
-                "name": str(row.get("name", "")) if pd.notna(row.get("name")) else None,
+                "name": _clean(record.get("name")),
                 "phone_number": phone,
-                "email": str(row.get("email", "")) if pd.notna(row.get("email")) else None,
+                "email": _clean(record.get("email")),
             }
         )
 
@@ -72,24 +95,40 @@ async def upload_contacts_csv(
         total_rows=total_rows,
         inserted=len(new_rows),
         duplicates=duplicates,
+        invalid=invalid,
     )
 
 
 async def list_contacts(
-    db: AsyncSession, company_id: uuid.UUID, page: int = 1, limit: int = 50
+    db: AsyncSession,
+    company_id: uuid.UUID,
+    page: int = 1,
+    limit: int = 50,
+    search: str | None = None,
 ) -> tuple[list[Contact], int]:
-    """Return paginated contacts and total count."""
+    """Return paginated contacts and total count, optionally filtered by search."""
     offset = (page - 1) * limit
 
+    conditions = [Contact.company_id == company_id]
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        conditions.append(
+            or_(
+                Contact.name.ilike(term),
+                Contact.phone_number.ilike(term),
+                Contact.email.ilike(term),
+            )
+        )
+
     count_result = await db.execute(
-        select(func.count()).select_from(Contact).where(Contact.company_id == company_id)
+        select(func.count()).select_from(Contact).where(*conditions)
     )
     total = count_result.scalar() or 0
 
     result = await db.execute(
         select(Contact)
-        .where(Contact.company_id == company_id)
-        .order_by(Contact.uploaded_at.desc())
+        .where(*conditions)
+        .order_by(Contact.uploaded_at.desc(), Contact.id)
         .offset(offset)
         .limit(limit)
     )

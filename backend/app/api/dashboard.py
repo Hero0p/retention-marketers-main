@@ -1,13 +1,14 @@
 """
-Dashboard API routes – overview, funnel, recent replies.
+Dashboard API routes – overview, funnel, recent replies, campaign performance.
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_db, get_current_company
 from app.models.company import Company
 from app.schemas.dashboard import (
+    CampaignPerformanceOut,
     DashboardOverviewResponse,
     DashboardFunnelResponse,
     RecentReplyOut,
@@ -37,8 +38,19 @@ async def funnel(
 
 @router.get("/recent-replies", response_model=list[RecentReplyOut])
 async def recent_replies(
+    limit: int = Query(20, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     company: Company = Depends(get_current_company),
 ):
     """Most recent customer replies."""
-    return await dashboard_service.get_recent_replies(db, company.id)
+    return await dashboard_service.get_recent_replies(db, company.id, limit)
+
+
+@router.get("/campaign-performance", response_model=list[CampaignPerformanceOut])
+async def campaign_performance(
+    limit: int = Query(8, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+    company: Company = Depends(get_current_company),
+):
+    """Delivery numbers for the most recent campaigns."""
+    return await dashboard_service.get_campaign_performance(db, company.id, limit)

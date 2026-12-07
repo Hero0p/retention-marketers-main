@@ -22,6 +22,7 @@ class ContactUploadResponse(BaseModel):
     total_rows: int
     inserted: int
     duplicates: int
+    invalid: int = 0
 
 
 class ContactStatsResponse(BaseModel):

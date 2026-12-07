@@ -53,11 +53,12 @@ async def contact_stats(
 async def list_contacts(
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=200),
+    search: str | None = Query(None, max_length=100),
     db: AsyncSession = Depends(get_db),
     company: Company = Depends(get_current_company),
 ):
-    """List contacts with pagination."""
-    contacts, total = await contact_service.list_contacts(db, company.id, page, limit)
+    """List contacts with pagination and optional search (name, phone, email)."""
+    contacts, total = await contact_service.list_contacts(db, company.id, page, limit, search)
     return ContactListResponse(
         contacts=[ContactOut.model_validate(c) for c in contacts],
         total=total,

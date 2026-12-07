@@ -1,47 +1,50 @@
 import { api } from "./axios";
+import type { Campaign, CampaignMessage, CampaignStats } from "../lib/types";
+
+export interface CampaignMessageList {
+  messages: CampaignMessage[];
+  total: number;
+  page: number;
+  limit: number;
+}
 
 export const campaignsApi = {
-  getCampaigns: async (skip = 0, limit = 100) => {
-    const response = await api.get("/campaigns", {
-      params: { skip, limit }
-    });
+  getCampaigns: async (): Promise<Campaign[]> => {
+    const response = await api.get("/campaigns");
     return response.data;
   },
-  
-  getCampaign: async (id: string) => {
+
+  getCampaign: async (id: string): Promise<Campaign> => {
     const response = await api.get(`/campaigns/${id}`);
     return response.data;
   },
-  
-  createCampaign: async (data: any) => {
+
+  createCampaign: async (data: { campaign_name: string; template_id: string }): Promise<Campaign> => {
     const response = await api.post("/campaigns", data);
     return response.data;
   },
-  
-  startCampaign: async (id: string) => {
+
+  startCampaign: async (id: string): Promise<{ message: string }> => {
     const response = await api.post(`/campaigns/${id}/start`);
     return response.data;
   },
-  
-  stopCampaign: async (id: string) => {
+
+  stopCampaign: async (id: string): Promise<Campaign> => {
     const response = await api.post(`/campaigns/${id}/stop`);
     return response.data;
   },
-  
+
   deleteCampaign: async (id: string) => {
-    const response = await api.delete(`/campaigns/${id}`);
-    return response.data;
+    await api.delete(`/campaigns/${id}`);
   },
-  
-  getStats: async (id: string) => {
+
+  getStats: async (id: string): Promise<CampaignStats> => {
     const response = await api.get(`/campaigns/${id}/stats`);
     return response.data;
   },
-  
-  getMessages: async (id: string, skip = 0, limit = 100) => {
-    const response = await api.get(`/campaigns/${id}/messages`, {
-      params: { skip, limit }
-    });
+
+  getMessages: async (id: string, page = 1, limit = 25): Promise<CampaignMessageList> => {
+    const response = await api.get(`/campaigns/${id}/messages`, { params: { page, limit } });
     return response.data;
-  }
+  },
 };

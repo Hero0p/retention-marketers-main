@@ -1,215 +1,251 @@
-import { useState, useEffect } from "react";
-import { Plus, Trash2, MessageSquare } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Plus, Trash2, FileText, Image as ImageIcon, Languages } from "lucide-react";
 import { toast } from "sonner";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { templatesApi } from "../api/templates";
+import PageHeader from "../components/PageHeader";
+import WhatsAppPreview from "../components/WhatsAppPreview";
 import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
-import { Label } from "../components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle, CardFooter, CardDescription } from "../components/ui/card";
+import { Input, Select, Textarea } from "../components/ui/input";
+import { Field } from "../components/ui/label";
+import { Card } from "../components/ui/card";
+import { Badge } from "../components/ui/badge";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, ConfirmDialog } from "../components/ui/dialog";
+import { Alert, EmptyState, Skeleton } from "../components/ui/feedback";
+import { getErrorMessage } from "../lib/errors";
+import { formatDate } from "../lib/format";
+import type { Template } from "../lib/types";
+import { useAsyncData } from "../lib/useAsyncData";
+
+const LANGUAGES = [
+  ["en_US", "English (US)"],
+  ["en", "English"],
+  ["en_GB", "English (UK)"],
+  ["hi", "Hindi"],
+  ["es", "Spanish"],
+  ["pt_BR", "Portuguese (BR)"],
+  ["fr", "French"],
+  ["de", "German"],
+  ["ar", "Arabic"],
+  ["id", "Indonesian"],
+] as const;
 
 const templateSchema = z.object({
-  template_name: z.string().min(2, "Name is required"),
-  meta_template_name: z.string().min(2, "Meta Template Name is required"),
-  message_body: z.string().min(5, "Template body is required"),
-  language_code: z.string().min(2, "Language code is required").default("en"),
-  header_image_url: z.string().optional().or(z.literal("")),
+  template_name: z.string().trim().min(2, "Give the template a name"),
+  meta_template_name: z
+    .string()
+    .trim()
+    .min(1, "Required")
+    .regex(/^[a-z0-9_]+$/, "Use lowercase letters, numbers and underscores – exactly as in WhatsApp Manager"),
+  message_body: z.string().trim().min(1, "Paste the template body"),
+  language_code: z.string().min(2),
+  header_image_url: z.union([z.literal(""), z.string().trim().url("Enter a valid https:// URL")]),
 });
 
 type TemplateForm = z.infer<typeof templateSchema>;
 
-export default function Templates() {
-  const [templates, setTemplates] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<TemplateForm>({
+function CreateTemplateDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const { register, handleSubmit, reset, control, formState: { errors, isSubmitting } } = useForm<TemplateForm>({
     resolver: zodResolver(templateSchema),
+    defaultValues: { template_name: "", meta_template_name: "", message_body: "", language_code: "en_US", header_image_url: "" },
   });
 
-  const fetchTemplates = async () => {
-    try {
-      setIsLoading(true);
-      const data = await templatesApi.getTemplates();
-      setTemplates(data);
-    } catch (error) {
-      toast.error("Failed to fetch templates");
-    } finally {
-      setIsLoading(false);
+  const close = (o: boolean) => {
+    if (!o) {
+      reset();
+      setError(null);
     }
+    onOpenChange(o);
   };
 
-  useEffect(() => {
-    fetchTemplates();
-  }, []);
+  const body = useWatch({ control, name: "message_body" });
+  const header = useWatch({ control, name: "header_image_url" });
 
   const onSubmit = async (data: TemplateForm) => {
     try {
-      setIsSubmitting(true);
-      await templatesApi.createTemplate(data);
-      toast.success("Template created");
-      setIsModalOpen(false);
-      reset();
-      fetchTemplates();
-    } catch (error) {
-      toast.error("Failed to create template");
-    } finally {
-      setIsSubmitting(false);
+      setError(null);
+      await templatesApi.createTemplate({ ...data, header_image_url: data.header_image_url || null });
+      toast.success("Template saved");
+      close(false);
+      onCreated();
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to save template"));
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm("Are you sure you want to delete this template?")) return;
-    
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent size="xl">
+        <DialogHeader
+          title="Add message template"
+          description="Register a template that's already approved in WhatsApp Manager. The name and language must match exactly."
+        />
+        <form onSubmit={handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col" noValidate>
+          <DialogBody className="grid gap-6 md:grid-cols-[1fr_300px]">
+            <div className="space-y-4">
+              {error && <Alert tone="danger">{error}</Alert>}
+              <Field label="Display name" htmlFor="template_name" error={errors.template_name?.message} hint="Only visible inside this dashboard.">
+                <Input id="template_name" placeholder="Summer sale announcement" aria-invalid={!!errors.template_name} {...register("template_name")} />
+              </Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Meta template name" htmlFor="meta_template_name" error={errors.meta_template_name?.message}>
+                  <Input id="meta_template_name" placeholder="summer_sale_2026" className="font-mono" aria-invalid={!!errors.meta_template_name} {...register("meta_template_name")} />
+                </Field>
+                <Field label="Language" htmlFor="language_code">
+                  <Select id="language_code" {...register("language_code")}>
+                    {LANGUAGES.map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label} ({code})
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+              <Field
+                label="Header image URL (optional)"
+                htmlFor="header_image_url"
+                error={errors.header_image_url?.message}
+                hint="Only for templates with an image header. Must be a public https URL."
+              >
+                <Input id="header_image_url" placeholder="https://example.com/banner.jpg" aria-invalid={!!errors.header_image_url} {...register("header_image_url")} />
+              </Field>
+              <Field
+                label="Message body"
+                htmlFor="message_body"
+                error={errors.message_body?.message}
+                hint={
+                  <>
+                    Copy the body from WhatsApp Manager. <code className="rounded bg-muted px-1">{"{{1}}"}</code> is filled with each contact's name.
+                  </>
+                }
+              >
+                <Textarea id="message_body" rows={6} placeholder={"Hi {{1}}, our summer sale starts today…"} aria-invalid={!!errors.message_body} {...register("message_body")} />
+              </Field>
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Preview</p>
+              <WhatsAppPreview body={body} headerImageUrl={header && /^https?:\/\//.test(header) ? header : null} />
+            </div>
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => close(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={isSubmitting}>
+              Save template
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export default function Templates() {
+  const [createOpen, setCreateOpen] = useState(false);
+  const [toDelete, setToDelete] = useState<Template | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const loader = useCallback(() => templatesApi.getTemplates(), []);
+  const { data, loading: isLoading, error, reload: fetchTemplates } = useAsyncData(loader);
+  const templates: Template[] = data ?? [];
+
+  useEffect(() => {
+    if (error) toast.error(getErrorMessage(error, "Failed to load templates"));
+  }, [error]);
+
+  const confirmDelete = async () => {
+    if (!toDelete) return;
     try {
-      await templatesApi.deleteTemplate(id);
+      setDeleting(true);
+      await templatesApi.deleteTemplate(toDelete.id);
       toast.success("Template deleted");
+      setToDelete(null);
       fetchTemplates();
-    } catch (error) {
-      toast.error("Failed to delete template");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to delete template"));
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-3xl font-bold tracking-tight">Templates</h2>
-          <p className="text-muted-foreground">Manage your WhatsApp message templates</p>
-        </div>
-        <Button onClick={() => setIsModalOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Create Template
-        </Button>
-      </div>
+      <PageHeader
+        title="Templates"
+        description="Approved WhatsApp message templates available for campaigns"
+        actions={
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus /> Add template
+          </Button>
+        }
+      />
 
       {isLoading ? (
-        <div className="flex items-center justify-center h-64">Loading templates...</div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-72 w-full rounded-xl" />
+          ))}
+        </div>
       ) : templates.length === 0 ? (
-        <Card className="flex flex-col items-center justify-center h-64 text-center p-6">
-          <MessageSquare className="h-12 w-12 text-muted-foreground mb-4" />
-          <h3 className="text-lg font-semibold">No templates yet</h3>
-          <p className="text-muted-foreground mb-4 max-w-sm">
-            Create your first WhatsApp template to start sending campaigns to your contacts.
-          </p>
-          <Button onClick={() => setIsModalOpen(true)}>Create Template</Button>
+        <Card>
+          <EmptyState
+            icon={FileText}
+            title="No templates yet"
+            description="WhatsApp only allows business-initiated messages using pre-approved templates. Add one you've created in WhatsApp Manager – or start with Meta's default hello_world (en_US)."
+            action={
+              <Button onClick={() => setCreateOpen(true)}>
+                <Plus /> Add template
+              </Button>
+            }
+          />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {templates.map((template) => (
-            <Card key={template.id} className="flex flex-col">
-              <CardHeader>
-                <div className="flex justify-between items-start">
-                  <CardTitle>{template.template_name}</CardTitle>
-                  <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-400 ring-1 ring-inset ring-emerald-500/20">
-                    {template.language_code || "en"}
-                  </span>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {templates.map((t) => (
+            <Card key={t.id} className="flex flex-col overflow-hidden">
+              <div className="flex items-start justify-between gap-3 p-4">
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-semibold">{t.template_name}</h3>
+                  <p className="truncate font-mono text-xs text-muted-foreground">{t.meta_template_name}</p>
                 </div>
-                <CardDescription>Meta: {template.meta_template_name}</CardDescription>
-              </CardHeader>
-              <CardContent className="flex-1 space-y-3">
-                {template.header_image_url && (
-                  <div className="relative aspect-[16/9] w-full overflow-hidden rounded-lg border border-gray-700 bg-zinc-900">
-                    <img 
-                      src={template.header_image_url} 
-                      alt="Template header preview" 
-                      className="h-full w-full object-cover"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                    />
-                  </div>
-                )}
-                <div className="bg-[#161616] p-3 rounded-lg border border-gray-700 text-sm whitespace-pre-wrap">
-                  {template.message_body}
-                </div>
-              </CardContent>
-              <CardFooter className="flex justify-between border-t p-4">
-                <span className="text-xs text-muted-foreground">
-                  {new Date(template.created_at).toLocaleDateString()}
-                </span>
-                <Button 
-                  variant="ghost" 
-                  size="icon" 
-                  className="text-destructive hover:bg-destructive/10"
-                  onClick={() => handleDelete(template.id)}
-                >
-                  <Trash2 className="h-4 w-4" />
+                <Button variant="ghost-destructive" size="icon-sm" onClick={() => setToDelete(t)} aria-label={`Delete ${t.template_name}`}>
+                  <Trash2 />
                 </Button>
-              </CardFooter>
+              </div>
+              <div className="flex-1 px-4">
+                <WhatsAppPreview body={t.message_body} headerImageUrl={t.header_image_url} compact />
+              </div>
+              <div className="mt-4 flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground">
+                <Badge tone="outline">
+                  <Languages /> {t.language_code}
+                </Badge>
+                {t.header_image_url && (
+                  <Badge tone="outline">
+                    <ImageIcon /> Image header
+                  </Badge>
+                )}
+                <span className="ml-auto">{formatDate(t.created_at)}</span>
+              </div>
             </Card>
           ))}
         </div>
       )}
 
-      {/* Basic Modal Implementation */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <Card className="relative z-50 w-full max-w-md rounded-2xl bg-[#222425] p-6 shadow-2xl border border-gray-700 mx-4">
-            <CardHeader className="px-0 pt-0">
-              <CardTitle>Create New Template</CardTitle>
-              <CardDescription>
-                Make sure the Meta Template Name exactly matches your approved template in WhatsApp Manager.
-              </CardDescription>
-            </CardHeader>
-            <form onSubmit={handleSubmit(onSubmit)}>
-              <CardContent className="space-y-4 px-0">
-                <div className="space-y-2">
-                  <Label htmlFor="template_name">Internal Name</Label>
-                  <Input id="template_name" placeholder="Summer Promo 2026" className="bg-[#161616] border-gray-700" {...register("template_name")} />
-                  {errors.template_name && <p className="text-xs text-destructive">{errors.template_name.message}</p>}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="meta_template_name">Meta Template Name</Label>
-                  <Input id="meta_template_name" placeholder="summer_promo_2026" className="bg-[#161616] border-gray-700" {...register("meta_template_name")} />
-                  {errors.meta_template_name && <p className="text-xs text-destructive">{errors.meta_template_name.message}</p>}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="language_code">Language Code</Label>
-                  <select 
-                    id="language_code"
-                    className="flex h-10 w-full rounded-lg border border-gray-700 bg-[#161616] px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 text-white"
-                    {...register("language_code")}
-                    defaultValue="en"
-                  >
-                    <option value="en" className="bg-[#161616] text-white">English (en)</option>
-                    <option value="en_US" className="bg-[#161616] text-white">English (US) (en_US)</option>
-                    <option value="es" className="bg-[#161616] text-white">Spanish (es)</option>
-                    <option value="pt_BR" className="bg-[#161616] text-white">Portuguese (pt_BR)</option>
-                  </select>
-                  {errors.language_code && <p className="text-xs text-destructive">{errors.language_code.message}</p>}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="header_image_url">Header Image URL (Optional)</Label>
-                  <Input id="header_image_url" placeholder="https://example.com/image.jpg" className="bg-[#161616] border-gray-700 text-white" {...register("header_image_url")} />
-                  {errors.header_image_url && <p className="text-xs text-destructive">{errors.header_image_url.message}</p>}
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="message_body">Message Body</Label>
-                  <textarea 
-                    id="message_body"
-                    className="flex min-h-[120px] w-full rounded-lg border border-gray-700 bg-[#161616] px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    placeholder="Hi {{1}}, check out our summer promo..."
-                    {...register("message_body")}
-                  />
-                  {errors.message_body && <p className="text-xs text-destructive">{errors.message_body.message}</p>}
-                </div>
-              </CardContent>
-              <CardFooter className="flex justify-end gap-2 border-t border-gray-700 pt-4 px-0 pb-0">
-                <Button variant="outline" type="button" onClick={() => setIsModalOpen(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={isSubmitting}>
-                  {isSubmitting ? "Creating..." : "Create Template"}
-                </Button>
-              </CardFooter>
-            </form>
-          </Card>
-        </div>
-      )}
+      <CreateTemplateDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={fetchTemplates} />
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(o) => !o && setToDelete(null)}
+        title="Delete template?"
+        description={`“${toDelete?.template_name}” will be removed. Existing campaigns keep their history but can no longer be started.`}
+        confirmLabel="Delete template"
+        destructive
+        loading={deleting}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

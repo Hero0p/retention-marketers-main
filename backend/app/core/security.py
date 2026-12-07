@@ -11,18 +11,29 @@ from app.core.config import settings
 
 # ── Password hashing ────────────────────────────────────
 
+# bcrypt only uses the first 72 bytes of a password, and bcrypt>=5 raises a
+# ValueError for longer input instead of silently truncating. Truncate
+# explicitly so long passwords neither crash registration/login nor break
+# hashes created with older bcrypt versions.
+_BCRYPT_MAX_BYTES = 72
+
+
+def _pw_bytes(password: str) -> bytes:
+    return password.encode("utf-8")[:_BCRYPT_MAX_BYTES]
+
+
 def hash_password(password: str) -> str:
     """Return a bcrypt hash of *password*."""
-    salt = bcrypt.gensalt()
-    pwd_bytes = password.encode('utf-8')
-    return bcrypt.hashpw(pwd_bytes, salt).decode('utf-8')
+    return bcrypt.hashpw(_pw_bytes(password), bcrypt.gensalt()).decode("utf-8")
+
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Return True if *plain_password* matches *hashed_password*."""
-    return bcrypt.checkpw(
-        plain_password.encode('utf-8'),
-        hashed_password.encode('utf-8')
-    )
+    try:
+        return bcrypt.checkpw(_pw_bytes(plain_password), hashed_password.encode("utf-8"))
+    except ValueError:
+        # Malformed hash in the database
+        return False
 
 
 # ── JWT tokens ───────────────────────────────────────────
