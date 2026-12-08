@@ -33,6 +33,7 @@ from app.models.campaign import Campaign  # noqa: F401, E402
 from app.models.campaign_message import CampaignMessage  # noqa: F401, E402
 from app.models.reply import Reply  # noqa: F401, E402
 from app.models.webhook_event import WebhookEvent  # noqa: F401, E402
+import app.email_channel.models  # noqa: F401, E402  (email channel tables)
 
 target_metadata = Base.metadata
 
