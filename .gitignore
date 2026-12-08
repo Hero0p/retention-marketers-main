@@ -64,3 +64,7 @@ logs/
 backend/.env
 frontend/.env
 frontend/.env.local
+
+# Local env backups and Office lock files
+.env.bak*
+~$*
