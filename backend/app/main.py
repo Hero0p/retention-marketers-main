@@ -2,6 +2,8 @@
 RetentionMarketers – FastAPI application entry point.
 """
 
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 
@@ -10,6 +12,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.api import auth, contacts, templates, campaigns, dashboard, whatsapp, webhooks
+from app.email_channel import inbox as email_inbox
+from app.email_channel.config import email_settings
+from app.email_channel.router import router as email_router
 
 # ── Logging ──────────────────────────────────────────────
 logging.basicConfig(
@@ -23,7 +28,15 @@ logging.basicConfig(
 async def lifespan(app: FastAPI):
     """Application startup / shutdown hooks."""
     logging.getLogger(__name__).info("🚀 %s starting up", settings.APP_NAME)
+    # Email channel: poll the mailbox for replies in the background.
+    reply_poller = None
+    if email_settings.IMAP_POLL_SECONDS > 0:  # reads every connected mailbox (none = no-op)
+        reply_poller = asyncio.create_task(email_inbox.poll_forever())
     yield
+    if reply_poller:
+        reply_poller.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await reply_poller
     logging.getLogger(__name__).info("🛑 %s shutting down", settings.APP_NAME)
 
 
@@ -60,6 +73,7 @@ app.include_router(campaigns.router)
 app.include_router(dashboard.router)
 app.include_router(whatsapp.router)
 app.include_router(webhooks.router)
+app.include_router(email_router)  # email channel – see app/email_channel/README.md
 
 
 # ── Health check ─────────────────────────────────────────
