@@ -23,6 +23,13 @@ const Replies = lazy(() => import("./pages/Replies"));
 const WhatsAppSettings = lazy(() => import("./pages/WhatsAppSettings"));
 const DemoAnalytics = lazy(() => import("./pages/DemoAnalytics"));
 
+// Email channel (src/features/email – see README.md there)
+const EmailCampaignsPage = lazy(() => import("./features/email/EmailCampaignsPage"));
+const EmailCampaignDetailPage = lazy(() => import("./features/email/EmailCampaignDetailPage"));
+const EmailTemplatesPage = lazy(() => import("./features/email/EmailTemplatesPage"));
+const EmailTemplateEditorPage = lazy(() => import("./features/email/EmailTemplateEditorPage"));
+const EmailSettingsPage = lazy(() => import("./features/email/EmailSettingsPage"));
+
 function GuestOnly({ children }: { children: ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   return isAuthenticated ? <Navigate to="/" replace /> : <>{children}</>;
@@ -65,6 +72,12 @@ export default function App() {
             <Route path="/campaigns/:id" element={page(<CampaignDetail />)} />
             <Route path="/replies" element={page(<Replies />)} />
             <Route path="/settings" element={page(<WhatsAppSettings />)} />
+            <Route path="/email/campaigns" element={page(<EmailCampaignsPage />)} />
+            <Route path="/email/campaigns/:id" element={page(<EmailCampaignDetailPage />)} />
+            <Route path="/email/templates" element={page(<EmailTemplatesPage />)} />
+            <Route path="/email/templates/new" element={page(<EmailTemplateEditorPage />)} />
+            <Route path="/email/templates/:id" element={page(<EmailTemplateEditorPage />)} />
+            <Route path="/email/settings" element={page(<EmailSettingsPage />)} />
           </Route>
         </Route>
 
