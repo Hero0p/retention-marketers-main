@@ -18,6 +18,7 @@ import { getErrorMessage } from "../lib/errors";
 import { formatDate } from "../lib/format";
 import type { Template } from "../lib/types";
 import { useAsyncData } from "../lib/useAsyncData";
+import { countVariables, defaultVariable, fillVariables } from "../lib/templateVars";
 
 const LANGUAGES = [
   ["en_US", "English (US)"],
@@ -48,6 +49,7 @@ type TemplateForm = z.infer<typeof templateSchema>;
 
 function CreateTemplateDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: () => void }) {
   const [error, setError] = useState<string | null>(null);
+  const [vars, setVars] = useState<string[]>([]);
   const { register, handleSubmit, reset, control, formState: { errors, isSubmitting } } = useForm<TemplateForm>({
     resolver: zodResolver(templateSchema),
     defaultValues: { template_name: "", meta_template_name: "", message_body: "", language_code: "en_US", header_image_url: "" },
@@ -57,17 +59,36 @@ function CreateTemplateDialog({ open, onOpenChange, onCreated }: { open: boolean
     if (!o) {
       reset();
       setError(null);
+      setVars([]);
     }
     onOpenChange(o);
   };
 
   const body = useWatch({ control, name: "message_body" });
   const header = useWatch({ control, name: "header_image_url" });
+  const nVars = countVariables(body);
+  const varValue = (i: number) => vars[i] ?? defaultVariable(i);
+  const varValues = Array.from({ length: nVars }, (_, i) => varValue(i));
+  const setVar = (i: number, v: string) =>
+    setVars((old) => {
+      const next = Array.from({ length: Math.max(old.length, i + 1) }, (_, k) => old[k] ?? defaultVariable(k));
+      next[i] = v;
+      return next;
+    });
 
   const onSubmit = async (data: TemplateForm) => {
     try {
       setError(null);
-      await templatesApi.createTemplate({ ...data, header_image_url: data.header_image_url || null });
+      const missing = varValues.findIndex((v) => !v.trim());
+      if (missing >= 0) {
+        setError(`Fill in a value for {{${missing + 1}}} – WhatsApp needs every variable.`);
+        return;
+      }
+      await templatesApi.createTemplate({
+        ...data,
+        header_image_url: data.header_image_url || null,
+        body_variables: nVars > 0 ? varValues.map((v) => v.trim()) : null,
+      });
       toast.success("Template saved");
       close(false);
       onCreated();
@@ -118,16 +139,37 @@ function CreateTemplateDialog({ open, onOpenChange, onCreated }: { open: boolean
                 error={errors.message_body?.message}
                 hint={
                   <>
-                    Copy the body from WhatsApp Manager. <code className="rounded bg-muted px-1">{"{{1}}"}</code> is filled with each contact's name.
+                    Copy the body exactly from WhatsApp Manager, including every <code className="rounded bg-muted px-1">{"{{1}}"}</code>, <code className="rounded bg-muted px-1">{"{{2}}"}</code> …
                   </>
                 }
               >
                 <Textarea id="message_body" rows={6} placeholder={"Hi {{1}}, our summer sale starts today…"} aria-invalid={!!errors.message_body} {...register("message_body")} />
               </Field>
+              {nVars > 0 && (
+                <div className="space-y-2 rounded-lg border p-3">
+                  <p className="text-sm font-medium">Variable values</p>
+                  <p className="text-xs text-muted-foreground">
+                    Sent to every contact. Type <code className="rounded bg-muted px-1">{"{name}"}</code> to insert the contact's name.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {varValues.map((v, i) => (
+                      <label key={i} className="flex items-center gap-2 text-sm">
+                        <code className="w-10 shrink-0 rounded bg-muted px-1 text-center">{`{{${i + 1}}}`}</code>
+                        <Input
+                          value={v}
+                          placeholder={i === 0 ? "{name}" : "e.g. ORD-1042"}
+                          aria-label={`Value for variable ${i + 1}`}
+                          onChange={(e) => setVar(i, e.target.value)}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="space-y-2">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Preview</p>
-              <WhatsAppPreview body={body} headerImageUrl={header && /^https?:\/\//.test(header) ? header : null} />
+              <WhatsAppPreview body={fillVariables(body, varValues)} headerImageUrl={header && /^https?:\/\//.test(header) ? header : null} />
             </div>
           </DialogBody>
           <DialogFooter>
@@ -217,7 +259,7 @@ export default function Templates() {
                 </Button>
               </div>
               <div className="flex-1 px-4">
-                <WhatsAppPreview body={t.message_body} headerImageUrl={t.header_image_url} compact />
+                <WhatsAppPreview body={fillVariables(t.message_body, t.body_variables)} headerImageUrl={t.header_image_url} compact />
               </div>
               <div className="mt-4 flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground">
                 <Badge tone="outline">

@@ -52,6 +52,29 @@ def extract_error(response: httpx.Response) -> str:
     return " ".join(parts)
 
 
+def body_params_for(n_vars: int, values: list[str] | None, contact_name: str | None) -> list[str] | None:
+    """Values for {{1}}..{{n_vars}}; "{name}" becomes the contact's name.
+
+    Without saved values, {{1}} is the contact's name (the original behaviour).
+    Raises ValueError when a variable has no value.
+    """
+    if n_vars <= 0:
+        return None
+    name = (contact_name or "").strip() or "Customer"
+    values = list(values or [])
+    if not values:
+        values = ["{name}"]
+    params = []
+    for i in range(n_vars):
+        if i >= len(values) or not values[i].strip():
+            raise ValueError(
+                f"Template body uses {n_vars} variables but no value is set for {{{{{i + 1}}}}}. "
+                "Add the template again and fill in every variable."
+            )
+        params.append(values[i].replace("{name}", name))
+    return params
+
+
 def count_body_placeholders(message_body: str | None) -> int:
     """Return the highest {{n}} placeholder index used in a template body."""
     if not message_body:

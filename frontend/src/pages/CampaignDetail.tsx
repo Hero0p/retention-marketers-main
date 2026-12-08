@@ -19,6 +19,7 @@ import { getErrorMessage } from "../lib/errors";
 import { formatDateTime, formatNumber, formatPercent, formatRelative, ratio } from "../lib/format";
 import type { Campaign, CampaignMessage, CampaignStats, RecentReply, Template } from "../lib/types";
 import { useAsyncData } from "../lib/useAsyncData";
+import { fillVariables } from "../lib/templateVars";
 
 const PAGE_SIZE = 25;
 type Action = "start" | "stop" | "delete" | null;
@@ -227,7 +228,7 @@ export default function CampaignDetail() {
           />
           <CardContent>
             {template ? (
-              <WhatsAppPreview body={template.message_body} headerImageUrl={template.header_image_url} />
+              <WhatsAppPreview body={fillVariables(template.message_body, template.body_variables)} headerImageUrl={template.header_image_url} />
             ) : (
               <p className="text-sm text-muted-foreground">This campaign's template no longer exists.</p>
             )}

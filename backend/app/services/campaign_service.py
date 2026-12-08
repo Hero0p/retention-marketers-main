@@ -235,13 +235,11 @@ async def start_campaign_background(
                         return
 
                     wa_msg_id, status, error_reason = None, FAILED, None
-                    if n_vars > 1:
-                        error_reason = (
-                            f"Template body uses {n_vars} variables; only {{{{1}}}} "
-                            "(filled with the contact name) is supported"
-                        )
-                    else:
-                        body_params = [contact.name or "Customer"] if n_vars == 1 else None
+                    try:
+                        body_params = whatsapp_service.body_params_for(n_vars, template.body_variables, contact.name)
+                    except ValueError as exc:
+                        body_params, error_reason = None, str(exc)
+                    if error_reason is None:
                         resp = await whatsapp_service.send_template_message(
                             phone_number=contact.phone_number,
                             template_name=template.meta_template_name,

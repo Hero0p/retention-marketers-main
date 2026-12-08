@@ -22,6 +22,7 @@ async def create_template(
         message_body=data.message_body,
         language_code=data.language_code,
         header_image_url=data.header_image_url,
+        body_variables=data.body_variables,
     )
     db.add(template)
     await db.flush()

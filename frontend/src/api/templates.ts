@@ -7,6 +7,7 @@ export interface TemplateInput {
   message_body: string;
   language_code: string;
   header_image_url?: string | null;
+  body_variables?: string[] | null;
 }
 
 export const templatesApi = {

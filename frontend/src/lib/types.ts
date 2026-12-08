@@ -39,6 +39,7 @@ export interface Template {
   message_body: string;
   language_code: string;
   header_image_url: string | null;
+  body_variables?: string[] | null;
   created_at: string;
 }
 
