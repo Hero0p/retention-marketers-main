@@ -16,8 +16,14 @@ import {
   ChevronsUpDown,
   ChartNoAxesCombined,
   LogIn,
+  Mail,
+  CirclePlay,
+  SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import { useAuthStore } from "../store/authStore";
+import OnboardingGuide from "../features/onboarding/OnboardingGuide";
+import { openGuide } from "../features/onboarding/guideStore";
 import { useThemeStore, type Theme } from "../store/themeStore";
 import { useWhatsAppStore } from "../store/whatsappStore";
 import { authApi } from "../api/auth";
@@ -37,14 +43,25 @@ import { cn } from "@/lib/utils";
 const NAV = [
   {
     section: "Overview",
-    items: [{ icon: LayoutDashboard, label: "Dashboard", path: "/" }],
+    items: [
+      { icon: LayoutDashboard, label: "Dashboard", path: "/" },
+      { icon: Users, label: "Contacts", path: "/contacts" },
+    ],
   },
   {
-    section: "Messaging",
+    // Email channel – src/features/email
+    section: "Email",
+    items: [
+      { icon: Mail, label: "Email campaigns", path: "/email/campaigns" },
+      { icon: Sparkles, label: "Email templates (AI)", path: "/email/templates" },
+      { icon: SlidersHorizontal, label: "Email settings", path: "/email/settings" },
+    ],
+  },
+  {
+    section: "WhatsApp",
     items: [
       { icon: Send, label: "Campaigns", path: "/campaigns" },
       { icon: FileText, label: "Templates", path: "/templates" },
-      { icon: Users, label: "Contacts", path: "/contacts" },
       { icon: MessagesSquare, label: "Replies", path: "/replies" },
     ],
   },
@@ -193,6 +210,9 @@ export default function DashboardLayout() {
         <DropdownMenuItem onSelect={() => navigate("/settings")}>
           <Settings /> Settings
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={openGuide}>
+          <CirclePlay /> Watch the guide
+        </DropdownMenuItem>
         <DropdownMenuItem destructive onSelect={handleLogout}>
           <LogOut /> Log out
         </DropdownMenuItem>
@@ -202,6 +222,7 @@ export default function DashboardLayout() {
 
   return (
     <div className="min-h-screen bg-background">
+      {isAuthenticated && <OnboardingGuide />}
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r bg-sidebar lg:flex">
         <div className="flex h-14 items-center border-b px-5">
@@ -242,6 +263,11 @@ export default function DashboardLayout() {
           </Button>
           <Logo className="lg:hidden" collapsed />
           <div className="flex-1" />
+          {isAuthenticated && (
+            <Button variant="ghost" size="sm" onClick={openGuide} title="Watch the getting-started guide">
+              <CirclePlay /> <span className="hidden sm:inline">Guide</span>
+            </Button>
+          )}
           <ConnectionPill />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
